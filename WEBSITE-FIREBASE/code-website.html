@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Firebase IoT Real-Time</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-align: center;
+            background-color: #f4f7f6;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+
+        h1 {
+            color: #f57c00;
+            margin-bottom: 30px;
+        }
+
+        /* Warna khas Firebase */
+
+        .grid-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+            flex: 1 1 300px;
+        }
+
+        .card-full {
+            flex: 1 1 100%;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .value {
+            font-size: 2.5em;
+            font-weight: bold;
+            color: #3498db;
+            margin: 10px 0;
+        }
+
+        .status-text {
+            font-size: 1.5em;
+            font-weight: bold;
+        }
+
+        .status-on {
+            color: #2ecc71;
+        }
+
+        .status-off {
+            color: #e74c3c;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            margin: 10px 5px;
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            transition: 0.3s;
+            color: white;
+        }
+
+        .btn-on {
+            background-color: #2ecc71;
+        }
+
+        .btn-on:hover {
+            background-color: #27ae60;
+        }
+
+        .btn-off {
+            background-color: #e74c3c;
+        }
+
+        .btn-off:hover {
+            background-color: #c0392b;
+        }
+
+        canvas {
+            max-height: 300px;
+            width: 100%;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Dashboard Firebase Real-Time</h1>
+
+    <div class="grid-container">
+        <div class="card">
+            <h2>Suhu Terkini</h2>
+            <div class="value"><span id="suhu">--</span> °C</div>
+        </div>
+
+        <div class="card">
+            <h2>Kelembapan Terkini</h2>
+            <div class="value"><span id="kelembapan">--</span> %</div>
+        </div>
+
+        <div class="card">
+            <h2>Kontrol Relay & LED</h2>
+            <p>Kondisi Saat Ini: <span id="status-relay-teks" class="status-text">Memuat...</span></p>
+            <button class="btn-on" onclick="kontrolAlat(1)">Nyalakan (1)</button>
+            <button class="btn-off" onclick="kontrolAlat(0)">Matikan (0)</button>
+            <p id="status-pesan" style="color: #7f8c8d; font-size: 0.9em; margin-top: 15px;">Koneksi Real-Time Aktif</p>
+        </div>
+
+        <div class="card card-full">
+            <h2>Grafik Live Suhu</h2>
+            <canvas id="chartSuhu"></canvas>
+        </div>
+
+        <div class="card card-full">
+            <h2>Grafik Live Kelembapan</h2>
+            <canvas id="chartKelembapan"></canvas>
+        </div>
+
+        <div class="card card-full">
+            <h2>Grafik Aktivitas Relay/LED</h2>
+            <canvas id="chartRelay"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. KONFIGURASI FIREBASE
+        // ==========================================
+        // Ganti nilai di bawah ini dengan milikmu!
+        const firebaseConfig = {
+            apiKey: "API_KEY_ANDA",                  // Didapat dari Web App di General Settings
+            databaseURL: "DATABASE_URL_ANDA", // Didapat dari menu Realtime Database
+            projectId: "PROJECT_ID_ANDA"                  // Didapat dari General Settings
+        };
+
+        // Inisialisasi Firebase
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        // ==========================================
+        // 2. INISIALISASI GRAFIK (Chart.js)
+        // ==========================================
+        let chartSuhu, chartKelembapan, chartRelay;
+        const maxDataPoints = 15; // Maksimal titik data yang tampil di grafik
+
+        function initCharts() {
+            const commonOptions = {responsive: true, maintainAspectRatio: false, animation: false};
+
+            // Grafik Suhu
+            const ctxSuhu = document.getElementById('chartSuhu').getContext('2d');
+            chartSuhu = new Chart(ctxSuhu, {
+                type: 'line',
+                data: {labels: [], datasets: [{label: 'Suhu (°C)', data: [], borderColor: '#e74c3c', backgroundColor: 'rgba(231, 76, 60, 0.2)', borderWidth: 2, fill: true, tension: 0.3, spanGaps: true}]},
+                options: commonOptions
+            });
+
+            // Grafik Kelembapan
+            const ctxHum = document.getElementById('chartKelembapan').getContext('2d');
+            chartKelembapan = new Chart(ctxHum, {
+                type: 'line',
+                data: {labels: [], datasets: [{label: 'Kelembapan (%)', data: [], borderColor: '#3498db', backgroundColor: 'rgba(52, 152, 219, 0.2)', borderWidth: 2, fill: true, tension: 0.3, spanGaps: true}]},
+                options: commonOptions
+            });
+
+            // Grafik Relay (Step Chart)
+            const ctxRelay = document.getElementById('chartRelay').getContext('2d');
+            chartRelay = new Chart(ctxRelay, {
+                type: 'line',
+                data: {labels: [], datasets: [{label: 'Status Relay (1=ON, 0=OFF)', data: [], borderColor: '#2ecc71', backgroundColor: 'rgba(46, 204, 113, 0.2)', borderWidth: 2, fill: true, stepped: true, spanGaps: true}]},
+                options: {...commonOptions, scales: {y: {min: -0.2, max: 1.2, ticks: {stepSize: 1}}}}
+            });
+        }
+
+        // Fungsi untuk menambah data ke grafik secara bergeser (Live)
+        function addDataToChart(chart, label, data) {
+            chart.data.labels.push(label);
+            chart.data.datasets[0].data.push(data);
+            // Hapus data paling awal jika melebihi batas (agar grafik berjalan/bergeser)
+            if (chart.data.labels.length > maxDataPoints) {
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+            }
+            chart.update();
+        }
+
+        // ==========================================
+        // 3. LOGIKA REAL-TIME FIREBASE
+        // ==========================================
+
+        // Mendapatkan Waktu Saat Ini (Format 24 Jam)
+        function getWaktuSekarang() {
+            const now = new Date();
+            return now.toLocaleTimeString('id-ID', {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false});
+        }
+
+        // A. Listener Suhu & Kelembapan (Uplink dari ESP32)
+        // Fungsi .on('value') akan otomatis tertrigger setiap kali ESP32 mengirim data ke '/monitoring/latest'
+        database.ref('monitoring/latest').on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                // Update Teks
+                document.getElementById('suhu').innerText = parseFloat(data.suhu).toFixed(1);
+                document.getElementById('kelembapan').innerText = parseFloat(data.kelembapan).toFixed(1);
+
+                // Tambah ke Grafik Live
+                const waktu = getWaktuSekarang();
+                addDataToChart(chartSuhu, waktu, data.suhu);
+                addDataToChart(chartKelembapan, waktu, data.kelembapan);
+            }
+        });
+
+        // B. Listener Status Relay (Agar tampilan website tersinkron)
+        database.ref('control/relay').on('value', (snapshot) => {
+            const val = snapshot.val(); // Berisi angka 1 atau 0
+            if (val !== null) {
+                const elStatusRelay = document.getElementById('status-relay-teks');
+
+                // Update Teks Status
+                if (val === 1) {
+                    elStatusRelay.innerText = "ON (Menyala)";
+                    elStatusRelay.className = "status-text status-on";
+                } else {
+                    elStatusRelay.innerText = "OFF (Mati)";
+                    elStatusRelay.className = "status-text status-off";
+                }
+
+                // Tambah ke Grafik Live
+                const waktu = getWaktuSekarang();
+                addDataToChart(chartRelay, waktu, val);
+            }
+        });
+
+        // C. Fungsi Mengirim Perintah (Downlink ke ESP32)
+        function kontrolAlat(nilai) {
+            const statusPesan = document.getElementById('status-pesan');
+            statusPesan.style.color = "#f39c12";
+            statusPesan.innerText = "Mengirim perintah instan...";
+
+            // Fungsi .update() akan langsung mengubah data di Firebase tanpa delay
+            database.ref('control').update({
+                relay: nilai
+            }).then(() => {
+                statusPesan.style.color = "#2ecc71";
+                statusPesan.innerText = "Perintah berhasil terkirim!";
+                setTimeout(() => {statusPesan.innerText = "Koneksi Real-Time Aktif";}, 3000);
+            }).catch((error) => {
+                statusPesan.style.color = "#e74c3c";
+                statusPesan.innerText = "Gagal mengirim: " + error.message;
+            });
+        }
+
+        // ==========================================
+        // 4. JALANKAN PROGRAM AWAL
+        // ==========================================
+        initCharts();
+
+    </script>
+</body>
+
+</html>
